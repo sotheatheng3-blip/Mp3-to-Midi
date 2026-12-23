@@ -1,0 +1,8 @@
+{
+  "name": "Stem Audio to MiDi",
+  "description": "Convert MP3, WAV, M4A, OGG, AIFF, or AAC audio files into separate multi-track MIDI files and sheet music with instrument soloing and synchronized piano roll comparison.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
