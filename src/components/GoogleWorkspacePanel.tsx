@@ -262,7 +262,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
               <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto studio-scroll">
                 {driveFiles.map((file) => {
                   const isImporting = importingDriveFileId === file.id;
-                  const tooLarge = file.sizeBytes > 150 * 1024 * 1024;
+                  const tooLarge = file.sizeBytes > 40 * 1024 * 1024;
                   return (
                     <div
                       key={file.id}
@@ -281,7 +281,7 @@ export const GoogleWorkspacePanel: React.FC<GoogleWorkspacePanelProps> = ({
                             {tooLarge && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="font-sans text-amber-700">Over 150 MB limit</span>
+                                <span className="font-sans text-amber-700">Over 40 MB limit</span>
                               </>
                             )}
                           </div>

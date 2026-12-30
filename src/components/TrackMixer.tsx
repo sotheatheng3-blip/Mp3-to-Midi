@@ -3,6 +3,10 @@ import { Download, Volume2, VolumeX, Layers } from 'lucide-react';
 import type { MidiTrack, TranscriptionProject } from '../types/midi';
 import { getInstrumentFamilyLabel, isTrackAudible } from '../utils/musicTheory';
 import { downloadMidiFile } from '../utils/midiExporter';
+import {
+  INSTRUMENT_PATCH_OPTIONS,
+  findInstrumentPatchForTrack,
+} from '../utils/pianoRollEditor';
 
 interface TrackMixerProps {
   project: TranscriptionProject;
@@ -14,6 +18,8 @@ interface TrackMixerProps {
   onVolumeChange: (trackId: string, volume: number) => void;
   onClearAllSolo: () => void;
   onOpenDrumDownload?: () => void;
+  onChangeTrackPatch?: (trackId: string, patchId: string) => void;
+  onTransposeTrack?: (trackId: string, semitones: number) => void;
 }
 
 export const TrackMixer: React.FC<TrackMixerProps> = ({
@@ -26,6 +32,8 @@ export const TrackMixer: React.FC<TrackMixerProps> = ({
   onVolumeChange,
   onClearAllSolo,
   onOpenDrumDownload,
+  onChangeTrackPatch,
+  onTransposeTrack,
 }) => {
   const anySolo = project.tracks.some((t) => t.solo);
   const soloCount = project.tracks.filter((t) => t.solo).length;
@@ -94,6 +102,8 @@ export const TrackMixer: React.FC<TrackMixerProps> = ({
         {project.tracks.map((track: MidiTrack) => {
           const audible = isTrackAudible(track, project.tracks);
           const isSelected = selectedTrackId === track.id;
+          const isDrum = track.instrumentFamily === 'drums' || track.midiChannel === 9;
+          const currentPatch = isDrum ? null : findInstrumentPatchForTrack(track);
 
           return (
             <div
@@ -185,7 +195,66 @@ export const TrackMixer: React.FC<TrackMixerProps> = ({
                 />
               </div>
 
-              {(track.instrumentFamily === 'drums' || track.midiChannel === 9) && onOpenDrumDownload && (
+              {/* Per-Track Instrument Patch Switcher & Transpose */}
+              {!isDrum && (onChangeTrackPatch || onTransposeTrack) && (
+                <div
+                  className="mt-2.5 pt-2 border-t border-slate-100 space-y-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {onChangeTrackPatch && currentPatch && (
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[11px] font-medium text-slate-500 shrink-0" htmlFor={`patch-${track.id}`}>
+                        Sound
+                      </label>
+                      <select
+                        id={`patch-${track.id}`}
+                        aria-label={`${track.name} instrument patch`}
+                        value={currentPatch.id}
+                        onChange={(e) => onChangeTrackPatch(track.id, e.target.value)}
+                        className="flex-1 min-w-0 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none focus:border-indigo-400 cursor-pointer"
+                      >
+                        {INSTRUMENT_PATCH_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {onTransposeTrack && (
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-medium text-slate-500">Transpose</span>
+                      <div
+                        role="group"
+                        aria-label={`Transpose ${track.name}`}
+                        className="inline-flex items-center gap-1"
+                      >
+                        {[
+                          { delta: -12, label: '-12', title: `Shift ${track.name} down 1 octave (-12 semitones)` },
+                          { delta: -1, label: '-1', title: `Shift ${track.name} down 1 semitone` },
+                          { delta: 1, label: '+1', title: `Shift ${track.name} up 1 semitone` },
+                          { delta: 12, label: '+12', title: `Shift ${track.name} up 1 octave (+12 semitones)` },
+                        ].map((btn) => (
+                          <button
+                            key={btn.delta}
+                            type="button"
+                            disabled={track.notes.length === 0}
+                            title={btn.title}
+                            aria-label={btn.title}
+                            onClick={() => onTransposeTrack(track.id, btn.delta)}
+                            className="px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-700 bg-white border border-slate-200 hover:border-indigo-400 hover:text-indigo-700 rounded transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            {btn.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isDrum && onOpenDrumDownload && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -207,7 +276,7 @@ export const TrackMixer: React.FC<TrackMixerProps> = ({
       <div className="p-3.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 leading-relaxed">
         {anySolo
           ? 'Solo is active: listening to isolated instrument part(s). Click Solo Off to return to the full mix.'
-          : 'Click Solo on any track to isolate it in the piano roll and audio playback.'}
+          : 'Select a track to focus editing, or click Solo to isolate it in the mix.'}
       </div>
     </aside>
   );

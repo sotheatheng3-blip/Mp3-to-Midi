@@ -84,7 +84,7 @@ function probeAudioMetadata(file: File): Promise<number> {
 export async function probeAudioFile(
   file: File
 ): Promise<{ buffer: AudioBuffer | null; duration: number }> {
-  // For large files (>25 MB up to 150 MB), probe duration via <audio> metadata first
+  // For large files (>25 MB up to 40 MB), probe duration via <audio> metadata first
   // to avoid duplicating huge PCM buffers in memory just to validate length.
   if (file.size > LARGE_DECODE_THRESHOLD_BYTES) {
     const metaDuration = await probeAudioMetadata(file);
@@ -178,7 +178,7 @@ export const AudioFileUploader: React.FC<AudioFileUploaderProps> = ({
       setLocalError(null);
       onClearError?.();
 
-      // Step 1: Fast metadata check (format, non-empty, <= 150 MB) before reading bytes
+      // Step 1: Fast metadata check (format, non-empty, <= 40 MB) before reading bytes
       const metaCheck = validateAudioFileMeta({
         name: file.name,
         size: file.size,
@@ -189,7 +189,7 @@ export const AudioFileUploader: React.FC<AudioFileUploaderProps> = ({
         return;
       }
 
-      // Step 2: Check duration (strictly under 5 minutes / 300 seconds)
+      // Step 2: Check duration (4 minutes / 240 seconds maximum)
       setIsValidating(true);
       setValidatingName(file.name);
       onBusyChange?.(true);
@@ -534,7 +534,7 @@ export const AudioFileUploader: React.FC<AudioFileUploaderProps> = ({
               </p>
               <p className="text-xs text-slate-500 font-mono tabular-nums flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
                 <span className="whitespace-nowrap">
-                  Under {formatAudioDuration(MAX_AUDIO_DURATION_SECONDS)} ({MAX_AUDIO_DURATION_SECONDS}s)
+                  Max {formatAudioDuration(MAX_AUDIO_DURATION_SECONDS)} ({MAX_AUDIO_DURATION_SECONDS}s)
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="whitespace-nowrap">Max size {MAX_AUDIO_SIZE_MB} MB</span>

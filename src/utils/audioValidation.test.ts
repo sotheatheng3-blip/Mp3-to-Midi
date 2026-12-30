@@ -49,7 +49,7 @@ test('validateAudioFileCount enforces single file upload', () => {
   assert.match(err.message, /3 files/);
 });
 
-test('validateAudioFileMeta rejects unsupported formats, empty files, and >150 MB files', () => {
+test('validateAudioFileMeta rejects unsupported formats, empty files, and >40 MB files', () => {
   const valid = validateAudioFileMeta({
     name: 'demo.mp3',
     size: MAX_AUDIO_SIZE_BYTES,
@@ -86,29 +86,29 @@ test('validateAudioFileMeta rejects unsupported formats, empty files, and >150 M
   assert.equal(tooBig.ok, false);
   if (!tooBig.ok) {
     assert.equal(tooBig.error.code, 'file-too-large');
-    assert.match(tooBig.error.title, /150 MB/);
-    assert.match(tooBig.error.message, /150\.0 MB/);
+    assert.match(tooBig.error.title, /40 MB/);
+    assert.match(tooBig.error.message, /40\.0 MB/);
   }
 });
 
-test('validateAudioDuration enforces strictly under 5 minute (300s) limit', () => {
+test('validateAudioDuration enforces 4-minute (240s) maximum limit', () => {
   assert.equal(validateAudioDuration('ok.wav', 120).ok, true);
-  assert.equal(validateAudioDuration('just-under.wav', MAX_AUDIO_DURATION_SECONDS - 0.1).ok, true);
+  assert.equal(validateAudioDuration('exact-four.wav', MAX_AUDIO_DURATION_SECONDS).ok, true);
 
-  const exactFive = validateAudioDuration('exact.wav', MAX_AUDIO_DURATION_SECONDS);
-  assert.equal(exactFive.ok, false);
-  if (!exactFive.ok) {
-    assert.equal(exactFive.error.code, 'duration-too-long');
-    assert.match(exactFive.error.title, /under 5 minutes/i);
-    assert.match(exactFive.error.message, /5:00/);
+  const slightlyOver = validateAudioDuration('over.wav', MAX_AUDIO_DURATION_SECONDS + 0.5);
+  assert.equal(slightlyOver.ok, false);
+  if (!slightlyOver.ok) {
+    assert.equal(slightlyOver.error.code, 'duration-too-long');
+    assert.match(slightlyOver.error.title, /4-minute/i);
+    assert.match(slightlyOver.error.message, /4:00/);
   }
 
-  const tooLong = validateAudioDuration('long.mp3', 315);
+  const tooLong = validateAudioDuration('long.mp3', 255);
   assert.equal(tooLong.ok, false);
   if (!tooLong.ok) {
     assert.equal(tooLong.error.code, 'duration-too-long');
-    assert.match(tooLong.error.message, /5:15/);
-    assert.match(tooLong.error.message, /315s/);
+    assert.match(tooLong.error.message, /4:15/);
+    assert.match(tooLong.error.message, /255s/);
   }
 
   const badDuration = validateAudioDuration('bad.mp3', Number.NaN);
@@ -139,5 +139,5 @@ test('formatting helpers display clean human-readable values', () => {
   assert.equal(formatFileSize(5 * 1024 * 1024), '5.0 MB');
   assert.equal(formatAudioDuration(0), '0:00');
   assert.equal(formatAudioDuration(65.4), '1:05');
-  assert.equal(formatAudioDuration(300), '5:00');
+  assert.equal(formatAudioDuration(240), '4:00');
 });

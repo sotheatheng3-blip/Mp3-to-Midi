@@ -157,7 +157,7 @@ export function uploadAudioWithProgress<T>(
         const message =
           parsed?.error ||
           (xhr.status === 413
-            ? 'File exceeds the 150 MB upload limit. Please select a smaller audio file.'
+            ? 'File exceeds the 40 MB upload limit. Please select a smaller audio file.'
             : 'Failed to transcribe audio file.');
         reject(new Error(message));
       }

@@ -29,6 +29,16 @@ import {
 } from './utils/audioUpload';
 import { MAX_AUDIO_DURATION_SECONDS } from './utils/audioValidation';
 import {
+  applyInstrumentPatchToTrack,
+  cloneTracksSnapshot,
+  createEditHistory,
+  pushHistory,
+  redoHistory,
+  transposeTrackNotes,
+  undoHistory,
+  type EditHistory,
+} from './utils/pianoRollEditor';
+import {
   clearWorkspaceAccessToken,
   getWorkspaceAccessToken,
   initGoogleWorkspaceAuth,
@@ -57,6 +67,7 @@ import {
   pickLocalOsFolder,
   requestPersistentLocalStorage,
   saveProjectToLocalDrive,
+  updateSavedProjectInLocalDrive,
   writeProjectFilesToOsFolder,
   type DirectoryHandleLike,
   type LocalDriveRecord,
@@ -87,6 +98,14 @@ export default function App() {
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [targetBpm, setTargetBpm] = useState(120);
   const [tempoSyncToAudio, setTempoSyncToAudio] = useState(true);
+  const [editHistory, setEditHistory] = useState<EditHistory<MidiTrack[]>>(() =>
+    createEditHistory<MidiTrack[]>()
+  );
+  const projectRef = useRef<TranscriptionProject | null>(null);
+  const editHistoryRef = useRef<EditHistory<MidiTrack[]>>(editHistory);
+  const autoSaveTimerRef = useRef<number | null>(null);
+  projectRef.current = project;
+  editHistoryRef.current = editHistory;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const engineRef = useRef<StudioPlaybackEngine | null>(null);
@@ -203,7 +222,82 @@ export default function App() {
     };
   }, []);
 
-  // Keep Spacebar toggling play/pause when a project is open
+  const scheduleAutoSaveProject = useCallback((nextProject: TranscriptionProject) => {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      void updateSavedProjectInLocalDrive(nextProject);
+    }, 500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const resetEditHistory = useCallback(() => {
+    const empty = createEditHistory<MidiTrack[]>();
+    editHistoryRef.current = empty;
+    setEditHistory(empty);
+  }, []);
+
+  const handleCommitTracksEdit = useCallback(
+    (updater: (tracks: MidiTrack[]) => MidiTrack[]) => {
+      const current = projectRef.current;
+      if (!current) return;
+      const before = cloneTracksSnapshot(current.tracks);
+      const nextTracks = updater(current.tracks);
+      if (nextTracks === current.tracks) return;
+
+      const nextHistory = pushHistory(editHistoryRef.current, before);
+      editHistoryRef.current = nextHistory;
+      setEditHistory(nextHistory);
+
+      const nextProject: TranscriptionProject = { ...current, tracks: nextTracks };
+      projectRef.current = nextProject;
+      setProject(nextProject);
+      engineRef.current?.updateTracks(nextTracks);
+      scheduleAutoSaveProject(nextProject);
+    },
+    [scheduleAutoSaveProject]
+  );
+
+  const handleUndoEdit = useCallback(() => {
+    const current = projectRef.current;
+    if (!current) return;
+    const result = undoHistory(editHistoryRef.current, cloneTracksSnapshot(current.tracks));
+    if (!result) return;
+    editHistoryRef.current = result.history;
+    setEditHistory(result.history);
+
+    const nextProject: TranscriptionProject = { ...current, tracks: result.snapshot };
+    projectRef.current = nextProject;
+    setProject(nextProject);
+    engineRef.current?.updateTracks(result.snapshot);
+    scheduleAutoSaveProject(nextProject);
+  }, [scheduleAutoSaveProject]);
+
+  const handleRedoEdit = useCallback(() => {
+    const current = projectRef.current;
+    if (!current) return;
+    const result = redoHistory(editHistoryRef.current, cloneTracksSnapshot(current.tracks));
+    if (!result) return;
+    editHistoryRef.current = result.history;
+    setEditHistory(result.history);
+
+    const nextProject: TranscriptionProject = { ...current, tracks: result.snapshot };
+    projectRef.current = nextProject;
+    setProject(nextProject);
+    engineRef.current?.updateTracks(result.snapshot);
+    scheduleAutoSaveProject(nextProject);
+  }, [scheduleAutoSaveProject]);
+
+  // Global keyboard shortcuts when a project is open: Space (play/pause), Cmd/Ctrl+Z (undo), Cmd/Ctrl+Shift+Z or Ctrl+Y (redo)
   useEffect(() => {
     if (!project) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -215,6 +309,18 @@ export default function App() {
           target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedoEdit();
+        else handleUndoEdit();
+        return;
+      }
+      if (e.ctrlKey && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedoEdit();
         return;
       }
       if (e.code === 'Space') {
@@ -230,7 +336,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [project, isPlaying]);
+  }, [project, isPlaying, handleUndoEdit, handleRedoEdit]);
 
   const handleFileAccepted = useCallback(
     async (
@@ -315,6 +421,7 @@ export default function App() {
         setCurrentTime(0);
         setAudioBuffer(decodedBuffer);
         setProject(enrichedProject);
+        resetEditHistory();
         setSelectedTrackId(null);
         setPlaybackSource('midi');
         setMixBalance(0.5);
@@ -426,6 +533,7 @@ export default function App() {
       setErrorMessage(null);
       setAudioBuffer(decoded);
       setProject(record.project);
+      resetEditHistory();
       setSelectedTrackId(null);
       setPlaybackSource('midi');
       setMixBalance(0.5);
@@ -514,9 +622,9 @@ export default function App() {
       try {
         const audioFile = await downloadDriveAudioAsFile(token, driveFile);
         const { buffer, duration } = await probeAudioFile(audioFile);
-        if (duration >= MAX_AUDIO_DURATION_SECONDS) {
+        if (duration > MAX_AUDIO_DURATION_SECONDS) {
           throw new Error(
-            `This Google Drive audio file must be under 5 minutes (${MAX_AUDIO_DURATION_SECONDS} seconds).`
+            `This Google Drive audio file exceeds the 4-minute (${MAX_AUDIO_DURATION_SECONDS} seconds) limit.`
           );
         }
         const detectedBpm = buffer ? detectAudioBpm(buffer) : null;
@@ -812,6 +920,26 @@ export default function App() {
     [project, selectedTrackId]
   );
 
+  const handleChangeTrackPatch = useCallback(
+    (trackId: string, patchId: string) => {
+      handleCommitTracksEdit((tracks) =>
+        tracks.map((t) => (t.id === trackId ? applyInstrumentPatchToTrack(t, patchId) : t))
+      );
+    },
+    [handleCommitTracksEdit]
+  );
+
+  const handleTransposeTrack = useCallback(
+    (trackId: string, semitones: number) => {
+      handleCommitTracksEdit((tracks) =>
+        tracks.map((t) =>
+          t.id === trackId ? { ...t, notes: transposeTrackNotes(t.notes, semitones) } : t
+        )
+      );
+    },
+    [handleCommitTracksEdit]
+  );
+
   const handleOpenPreviewStudio = useCallback(
     (previewProj: TranscriptionProject, previewBuf: AudioBuffer | null) => {
       currentAudioBlobRef.current = null;
@@ -822,6 +950,7 @@ export default function App() {
       setErrorMessage(null);
       setAudioBuffer(previewBuf);
       setProject(previewProj);
+      resetEditHistory();
       setSelectedTrackId(null);
       setPlaybackSource('midi');
       setMixBalance(0.5);
@@ -996,6 +1125,8 @@ export default function App() {
               onVolumeChange={handleVolumeChange}
               onClearAllSolo={handleClearAllSolo}
               onOpenDrumDownload={() => setShowDrumExportModal(true)}
+              onChangeTrackPatch={handleChangeTrackPatch}
+              onTransposeTrack={handleTransposeTrack}
             />
 
             <div className="flex-1 flex flex-col xl:flex-row min-w-0 lg:min-h-0 lg:overflow-hidden">
@@ -1028,6 +1159,11 @@ export default function App() {
                     onResetMix={handleResetMix}
                     onSelectTrack={setSelectedTrackId}
                     onOpenDrumDownload={() => setShowDrumExportModal(true)}
+                    onCommitTracksEdit={handleCommitTracksEdit}
+                    canUndo={editHistory.past.length > 0}
+                    canRedo={editHistory.future.length > 0}
+                    onUndo={handleUndoEdit}
+                    onRedo={handleRedoEdit}
                   />
                 </div>
               )}

@@ -205,9 +205,9 @@ export async function downloadDriveAudioAsFile(
   accessToken: string,
   driveFile: DriveAudioFile
 ): Promise<File> {
-  if (driveFile.sizeBytes > 150 * 1024 * 1024) {
+  if (driveFile.sizeBytes > 40 * 1024 * 1024) {
     throw new Error(
-      `"${driveFile.name}" is larger than the 150 MB upload limit.`
+      `"${driveFile.name}" is larger than the 40 MB upload limit.`
     );
   }
   const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFile.id)}?alt=media`;

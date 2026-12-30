@@ -195,6 +195,34 @@ export async function saveProjectToLocalDrive(
   return record;
 }
 
+export async function updateSavedProjectInLocalDrive(project: TranscriptionProject): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openDatabase();
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(STORE_PROJECTS, 'readwrite');
+    const store = tx.objectStore(STORE_PROJECTS);
+    const getReq = store.get(project.id);
+    getReq.onsuccess = () => {
+      const existing = getReq.result as LocalDriveRecord | undefined;
+      if (!existing) {
+        resolve();
+        return;
+      }
+      const updated: LocalDriveRecord = {
+        ...existing,
+        title: project.title,
+        tempoBpm: project.tempoBpm,
+        trackCount: project.tracks.length,
+        project,
+      };
+      store.put(updated);
+    };
+    getReq.onerror = () => resolve();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+  });
+}
+
 export async function loadAudioBlobFromLocalDrive(id: string): Promise<Blob | null> {
   const opfsBlob = await readOpfsAudio(id);
   if (opfsBlob) return opfsBlob;
