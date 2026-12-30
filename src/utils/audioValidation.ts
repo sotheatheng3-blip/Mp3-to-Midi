@@ -53,10 +53,10 @@ export const ACCEPTED_AUDIO_INPUT_ATTRIBUTE = [
   ...SUPPORTED_AUDIO_FORMATS.flatMap((f) => f.mimeTypes),
 ].join(',');
 
-export const MAX_AUDIO_SIZE_MB = 40;
+export const MAX_AUDIO_SIZE_MB = 150;
 export const MAX_AUDIO_SIZE_BYTES = MAX_AUDIO_SIZE_MB * 1024 * 1024;
-export const MAX_AUDIO_DURATION_SECONDS = 240; // 4 minutes
-export const DURATION_TOLERANCE_SECONDS = 0.5;
+export const MAX_AUDIO_DURATION_SECONDS = 300; // strictly under 5 minutes
+export const LARGE_DECODE_THRESHOLD_BYTES = 25 * 1024 * 1024; // probe metadata first above 25 MB
 
 export type AudioValidationErrorCode =
   | 'multiple-files'
@@ -185,7 +185,7 @@ export function validateAudioFileMeta(file: {
       ok: false,
       error: {
         code: 'file-too-large',
-        title: 'File exceeds 40 MB limit',
+        title: `File exceeds ${MAX_AUDIO_SIZE_MB} MB limit`,
         message: `"${file.name}" is ${formatFileSize(file.size)}, which is over the ${MAX_AUDIO_SIZE_MB} MB maximum.`,
         hint: 'Compress the track to MP3/M4A/AAC or trim the clip before uploading.',
         fileName: file.name,
@@ -213,14 +213,14 @@ export function validateAudioDuration(
     };
   }
 
-  if (durationSeconds > MAX_AUDIO_DURATION_SECONDS + DURATION_TOLERANCE_SECONDS) {
+  if (durationSeconds >= MAX_AUDIO_DURATION_SECONDS) {
     return {
       ok: false,
       error: {
         code: 'duration-too-long',
-        title: 'Audio exceeds 4 minute limit',
-        message: `"${fileName}" is ${formatAudioDuration(durationSeconds)} (${Math.round(durationSeconds)}s), which exceeds the 4:00 (${MAX_AUDIO_DURATION_SECONDS}s) maximum.`,
-        hint: 'Trim the recording to 4 minutes or shorter and try uploading again.',
+        title: 'Audio must be under 5 minutes',
+        message: `"${fileName}" is ${formatAudioDuration(durationSeconds)} (${Math.round(durationSeconds)}s). Audio files must be under 5:00 (${MAX_AUDIO_DURATION_SECONDS}s).`,
+        hint: 'Trim the recording to under 5 minutes and try uploading again.',
         fileName,
       },
     };

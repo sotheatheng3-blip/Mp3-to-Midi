@@ -7,9 +7,9 @@ import multer from 'multer';
 import { GoogleGenAI, ThinkingLevel, Type, createPartFromUri } from '@google/genai';
 
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_UPLOAD_MB = Math.max(10, Number(process.env.MAX_UPLOAD_MB) || 40);
+const MAX_UPLOAD_MB = Math.max(10, Number(process.env.MAX_UPLOAD_MB) || 150);
 const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
-const MAX_DURATION_SECONDS = 240; // 4 minutes
+const MAX_DURATION_SECONDS = 300; // strictly under 5 minutes
 const UPLOAD_TIMEOUT_SECONDS = Math.max(60, Number(process.env.UPLOAD_TIMEOUT_SECONDS) || 350);
 const UPLOAD_TIMEOUT_MS = UPLOAD_TIMEOUT_SECONDS * 1000; // 350s default
 const INLINE_THRESHOLD_BYTES = 12 * 1024 * 1024; // Use Gemini File API above 12 MB
@@ -380,9 +380,9 @@ async function startServer() {
         }
 
         const measuredDuration = Number(req.body?.durationSeconds) || 0;
-        if (measuredDuration > MAX_DURATION_SECONDS + 0.5) {
+        if (measuredDuration >= MAX_DURATION_SECONDS) {
           return res.status(400).json({
-            error: `Audio duration (${Math.round(measuredDuration)}s) exceeds the 4 minute (240 seconds) maximum.`,
+            error: `Audio duration (${Math.round(measuredDuration)}s) must be under 5 minutes (${MAX_DURATION_SECONDS} seconds).`,
           });
         }
 

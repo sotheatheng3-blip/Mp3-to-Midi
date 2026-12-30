@@ -7,6 +7,7 @@ import {
   validateAudioDuration,
   validateAudioFileMeta,
 } from '../utils/audioValidation';
+import type { UploadProgressState } from '../utils/audioUpload';
 import { AudioFileUploader, probeAudioFile } from './AudioFileUploader';
 import { ConverterPreview } from './ConverterPreview';
 
@@ -16,6 +17,7 @@ interface UploadDropzoneProps {
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   isProcessing: boolean;
   progressStage: string;
+  uploadProgress?: UploadProgressState | null;
   selectedFileMeta: { name: string; sizeBytes: number; durationSeconds: number } | null;
   errorMessage: string | null;
   onFileAccepted: (
@@ -26,6 +28,7 @@ interface UploadDropzoneProps {
   ) => void;
   onValidationError: (msg: string) => void;
   onClearError?: () => void;
+  onCancelUpload?: () => void;
   canRetry?: boolean;
   onRetry?: () => void;
   onOpenPreviewStudio: (project: TranscriptionProject, audioBuffer: AudioBuffer | null) => void;
@@ -37,11 +40,13 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
   fileInputRef,
   isProcessing,
   progressStage,
+  uploadProgress = null,
   selectedFileMeta,
   errorMessage,
   onFileAccepted,
   onValidationError,
   onClearError,
+  onCancelUpload,
   canRetry = false,
   onRetry,
   onOpenPreviewStudio,
@@ -102,7 +107,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
             MP3 · WAV · OGG · AIFF · M4A · AAC
           </div>
           <div className="font-mono text-slate-500 tabular-nums">
-            Up to 4 min (240s) · Max 40 MB
+            Under 5 min (&lt;300s) · Max 150 MB
           </div>
         </div>
       </section>
@@ -129,11 +134,13 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
             fileInputRef={fileInputRef}
             isProcessing={isProcessing}
             progressStage={progressStage}
+            uploadProgress={uploadProgress}
             selectedFileMeta={selectedFileMeta}
             errorMessage={errorMessage}
             onFileAccepted={onFileAccepted}
             onValidationError={onValidationError}
             onClearError={onClearError}
+            onCancelUpload={onCancelUpload}
             canRetry={canRetry}
             onRetry={onRetry}
             onBusyChange={setProbingFile}
@@ -229,11 +236,11 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
           <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100 text-sm">
             <div className="px-4 py-2.5 flex items-center justify-between">
               <span className="font-medium text-slate-800">Maximum Audio Duration</span>
-              <span className="font-mono text-xs text-slate-600 tabular-nums">4 minutes (240 seconds)</span>
+              <span className="font-mono text-xs text-slate-600 tabular-nums">Under 5 minutes (&lt;300 seconds)</span>
             </div>
             <div className="px-4 py-2.5 flex items-center justify-between">
               <span className="font-medium text-slate-800">Maximum File Size</span>
-              <span className="font-mono text-xs text-slate-600 tabular-nums">40 MB</span>
+              <span className="font-mono text-xs text-slate-600 tabular-nums">150 MB</span>
             </div>
             <div className="px-4 py-2.5 flex items-center justify-between">
               <span className="font-medium text-slate-800">MIDI Resolution</span>

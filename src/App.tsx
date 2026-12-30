@@ -23,6 +23,12 @@ import {
 import { detectAudioBpm } from './utils/musicTheory';
 import { findDrumTrack } from './utils/drumPatternExporter';
 import {
+  UploadCancelledError,
+  uploadAudioWithProgress,
+  type UploadProgressState,
+} from './utils/audioUpload';
+import { MAX_AUDIO_DURATION_SECONDS } from './utils/audioValidation';
+import {
   clearWorkspaceAccessToken,
   getWorkspaceAccessToken,
   initGoogleWorkspaceAuth,
@@ -62,6 +68,7 @@ export default function App() {
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [progressStage, setProgressStage] = useState('');
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
   const [selectedFileMeta, setSelectedFileMeta] = useState<{
     name: string;
     sizeBytes: number;
@@ -89,6 +96,7 @@ export default function App() {
     durationSeconds: number;
     detectedAudioBpm?: number | null;
   } | null>(null);
+  const activeUploadAbortRef = useRef<(() => void) | null>(null);
   const [canRetryUpload, setCanRetryUpload] = useState(false);
 
   // Local drive storage state
@@ -240,6 +248,14 @@ export default function App() {
       setCanRetryUpload(false);
       setErrorMessage(null);
       setIsProcessing(true);
+      setUploadProgress({
+        phase: 'uploading',
+        percent: 0,
+        loadedBytes: 0,
+        totalBytes: file.size,
+        bytesPerSecond: 0,
+        etaSeconds: null,
+      });
       setSelectedFileMeta({
         name: file.name,
         sizeBytes: file.size,
@@ -251,13 +267,6 @@ export default function App() {
         setProgressStage('Transcribing polyphonic notes, timing, and key signature...');
       }, 3500);
 
-      const uploadController = new AbortController();
-      let didTimeout = false;
-      const uploadTimeoutId = window.setTimeout(() => {
-        didTimeout = true;
-        uploadController.abort();
-      }, 350_000); // 350 seconds
-
       try {
         const formData = new FormData();
         formData.append('audio', file);
@@ -265,19 +274,29 @@ export default function App() {
           formData.append('durationSeconds', String(durationSeconds));
         }
 
-        const res = await fetch('/api/transcribe', {
-          method: 'POST',
-          body: formData,
-          signal: uploadController.signal,
-        });
+        const handle = uploadAudioWithProgress<{ project?: TranscriptionProject }>(
+          '/api/transcribe',
+          formData,
+          {
+            totalBytesFallback: file.size,
+            timeoutMs: 350_000,
+            onProgress: (state) => {
+              setUploadProgress(state);
+              if (state.phase === 'uploading') {
+                setProgressStage('Transferring audio file to the transcription studio...');
+              } else if (state.phase === 'transcribing') {
+                setProgressStage('Transcribing polyphonic notes, timing, and key signature...');
+              }
+            },
+          }
+        );
+        activeUploadAbortRef.current = handle.abort;
 
-        const data = (await res.json().catch(() => ({}))) as {
-          project?: TranscriptionProject;
-          error?: string;
-        };
+        const data = await handle.promise;
+        activeUploadAbortRef.current = null;
 
-        if (!res.ok || !data.project) {
-          throw new Error(data.error || 'Failed to transcribe audio file.');
+        if (!data.project) {
+          throw new Error('Failed to transcribe audio file.');
         }
 
         const songBpm = detectedAudioBpm || data.project.tempoBpm || 120;
@@ -290,6 +309,7 @@ export default function App() {
         currentAudioBlobRef.current = file;
         setCanRetryUpload(false);
         setLastSyncedSheetUrl(null);
+        setUploadProgress(null);
         engineRef.current?.pause(0);
         setIsPlaying(false);
         setCurrentTime(0);
@@ -318,25 +338,39 @@ export default function App() {
           })
           .catch(() => {});
       } catch (err: unknown) {
-        setCanRetryUpload(Boolean(lastUploadRef.current));
-        if (didTimeout) {
-          setErrorMessage(
-            'Upload and transcription timed out after 350 seconds. Please check your connection and tap Retry.'
-          );
+        activeUploadAbortRef.current = null;
+        if (err instanceof UploadCancelledError) {
+          setCanRetryUpload(false);
+          setErrorMessage(null);
+          setUploadProgress({
+            phase: 'cancelled',
+            percent: 0,
+            loadedBytes: 0,
+            totalBytes: file.size,
+            bytesPerSecond: 0,
+            etaSeconds: null,
+          });
         } else {
+          setUploadProgress(null);
+          setCanRetryUpload(Boolean(lastUploadRef.current));
           setErrorMessage(
-            err instanceof Error ? err.message : 'An unexpected error occurred during transcription.'
+            err instanceof Error
+              ? err.message
+              : 'An unexpected error occurred during transcription.'
           );
         }
       } finally {
         clearTimeout(stageTimer);
-        clearTimeout(uploadTimeoutId);
         setIsProcessing(false);
         setProgressStage('');
       }
     },
     [linkedFolder, refreshLocalDrive]
   );
+
+  const handleCancelUpload = useCallback(() => {
+    activeUploadAbortRef.current?.();
+  }, []);
 
   const handleConnectFolder = useCallback(async () => {
     setFolderNotice(null);
@@ -480,8 +514,10 @@ export default function App() {
       try {
         const audioFile = await downloadDriveAudioAsFile(token, driveFile);
         const { buffer, duration } = await probeAudioFile(audioFile);
-        if (duration > 240.5) {
-          throw new Error('This Google Drive audio file exceeds the 4 minute (240 seconds) limit.');
+        if (duration >= MAX_AUDIO_DURATION_SECONDS) {
+          throw new Error(
+            `This Google Drive audio file must be under 5 minutes (${MAX_AUDIO_DURATION_SECONDS} seconds).`
+          );
         }
         const detectedBpm = buffer ? detectAudioBpm(buffer) : null;
         await handleFileAccepted(audioFile, buffer, duration, detectedBpm);
@@ -858,17 +894,21 @@ export default function App() {
             fileInputRef={fileInputRef}
             isProcessing={isProcessing}
             progressStage={progressStage}
+            uploadProgress={uploadProgress}
             selectedFileMeta={selectedFileMeta}
             errorMessage={errorMessage}
             onFileAccepted={handleFileAccepted}
             onValidationError={(msg) => {
               setCanRetryUpload(false);
+              setUploadProgress(null);
               setErrorMessage(msg);
             }}
             onClearError={() => {
               setCanRetryUpload(false);
+              setUploadProgress(null);
               setErrorMessage(null);
             }}
+            onCancelUpload={handleCancelUpload}
             canRetry={canRetryUpload}
             onRetry={handleRetryLastUpload}
             onOpenPreviewStudio={handleOpenPreviewStudio}

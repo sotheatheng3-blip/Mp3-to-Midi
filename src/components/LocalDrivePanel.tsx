@@ -138,7 +138,7 @@ export const LocalDrivePanel: React.FC<LocalDrivePanelProps> = ({
             No saved audio files on local drive yet
           </p>
           <p className="text-xs text-slate-500 max-w-xl mx-auto leading-relaxed">
-            When you convert an audio file (up to 40 MB), StemScore automatically stores the audio file and its transcribed MIDI &amp; sheet music tracks on your local drive so you can reopen or export them anytime.
+            When you convert an audio file (up to 150 MB), StemScore automatically stores the audio file and its transcribed MIDI &amp; sheet music tracks on your local drive so you can reopen or export them anytime.
           </p>
         </div>
       ) : (
